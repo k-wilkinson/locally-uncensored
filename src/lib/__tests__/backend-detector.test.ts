@@ -23,14 +23,29 @@ import { PROVIDER_PRESETS } from '../../api/providers/types'
 
 const localPresets = PROVIDER_PRESETS.filter((p) => p.isLocal && p.baseUrl)
 
-/** Build a mock fetch that responds ok for specific ports. */
+/**
+ * Build a mock fetch that responds ok for specific ports.
+ *
+ * In dev mode, the Ollama probe now goes through the Vite proxy as a
+ * relative path (/api/tags) rather than a full localhost:11434 URL, so
+ * the mock treats /api/tags as "Ollama is reachable" when 11434 is in
+ * the reachable-ports list.
+ */
 function mockFetchForPorts(reachablePorts: number[]) {
+  const ollamaReachable = reachablePorts.includes(11434)
   return vi.spyOn(globalThis, 'fetch').mockImplementation(
     (input: string | URL | Request, _init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
+      // Dev-mode Ollama probe uses /api/tags (Vite proxy path, no port in URL)
+      if (url === '/api/tags') {
+        return ollamaReachable
+          ? Promise.resolve(new Response('{}', { status: 200 }))
+          : Promise.reject(new Error('Connection refused'))
+      }
+
       const portMatch = url.match(/:(\d+)/)
       const port = portMatch ? parseInt(portMatch[1]) : 80
-
       if (reachablePorts.includes(port)) {
         return Promise.resolve(new Response('{}', { status: 200 }))
       }
@@ -109,17 +124,18 @@ describe('detectLocalBackends', () => {
     }
   })
 
-  it('uses Ollama /api/tags endpoint for Ollama preset', async () => {
+  it('uses /api/tags proxy path for Ollama in dev mode (not a direct localhost URL)', async () => {
     const fetchSpy = mockFetchForPorts([11434])
 
     await detectLocalBackends()
 
-    // Find the call to the Ollama endpoint
+    // Dev mode: Ollama probe goes through the Vite proxy as /api/tags so that
+    // OLLAMA_HOST is respected. The URL must NOT contain a hardcoded port.
     const ollamaCall = fetchSpy.mock.calls.find(
-      (call) => typeof call[0] === 'string' && call[0].includes('11434')
+      (call) => typeof call[0] === 'string' && call[0] === '/api/tags'
     )
     expect(ollamaCall).toBeDefined()
-    expect(ollamaCall![0]).toContain('/api/tags')
+    expect(ollamaCall![0]).toBe('/api/tags')
   })
 
   it('uses /models endpoint for OpenAI-compat backends', async () => {

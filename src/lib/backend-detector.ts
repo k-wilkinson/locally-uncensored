@@ -34,6 +34,11 @@ async function probeBackend(baseUrl: string, isOllama: boolean): Promise<boolean
     if (isTauri()) {
       // In Tauri, use proxy to avoid CORS
       res = await localFetch(url)
+    } else if (isOllama) {
+      // Dev mode: probe Ollama through the Vite proxy (/api/*) so OLLAMA_HOST
+      // is respected. A direct fetch to localhost:11434 would miss Ollama if it
+      // is bound to a different address (e.g. 0.0.0.0 or a LAN IP).
+      res = await fetch('/api/tags', { signal: controller.signal })
     } else {
       res = await fetch(url, { signal: controller.signal })
     }

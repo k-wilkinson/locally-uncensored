@@ -523,6 +523,111 @@ pub fn set_comfyui_port(port: u16, state: State<'_, AppState>) -> Result<serde_j
     Ok(serde_json::json!({"status": "saved", "port": port}))
 }
 
+/// Return the current Ollama host, port, and connectivity status.
+/// Mirrors `comfyui_status` — the frontend calls this on mount to sync
+/// the URL builder and provider store with the actual active configuration.
+#[tauri::command]
+pub async fn ollama_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let host = state.ollama_host.lock().unwrap().clone();
+    let port = *state.ollama_port.lock().unwrap();
+    let is_local = is_local_host(&host);
+
+    // Quick reachability probe — non-blocking, 3 s timeout
+    let running = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .ok()
+        .and_then(|c| Some(c.get(format!("http://{}:{}/api/tags", host, port))))
+        .map(|req| async move { req.send().await.map(|r| r.status().is_success()).unwrap_or(false) });
+    let running = match running {
+        Some(fut) => fut.await,
+        None => false,
+    };
+
+    Ok(serde_json::json!({
+        "host": host,
+        "port": port,
+        "isLocal": is_local,
+        "running": running,
+        "baseUrl": format!("http://{}:{}", host, port),
+    }))
+}
+
+/// Set the Ollama host and persist it to config.json.
+/// Validates: non-empty, no slashes/spaces/protocol prefix.
+#[tauri::command]
+pub fn set_ollama_host(host: String, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return Err("Host must not be empty".to_string());
+    }
+    if trimmed.contains('/') || trimmed.contains(' ') || trimmed.contains('?') {
+        return Err("Host must be a plain hostname or IP, no slashes/spaces".to_string());
+    }
+    let final_host = trimmed.to_string();
+
+    {
+        let mut h = state.ollama_host.lock().unwrap();
+        *h = final_host.clone();
+    }
+
+    if let Some(config_dir) = dirs::config_dir() {
+        let app_config = config_dir.join("locally-uncensored");
+        let _ = fs::create_dir_all(&app_config);
+        let config_file = app_config.join("config.json");
+
+        let mut config: serde_json::Value = if config_file.exists() {
+            fs::read_to_string(&config_file)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_else(|| serde_json::json!({}))
+        } else {
+            serde_json::json!({})
+        };
+
+        config["ollama_host"] = serde_json::json!(final_host);
+        let _ = fs::write(&config_file, serde_json::to_string_pretty(&config).unwrap());
+    }
+
+    let is_local = is_local_host(&final_host);
+    println!("[Ollama] Host set to {} (local={})", final_host, is_local);
+    Ok(serde_json::json!({"status": "saved", "host": final_host, "isLocal": is_local}))
+}
+
+/// Set the Ollama port and persist it to config.json.
+#[tauri::command]
+pub fn set_ollama_port(port: u16, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if port == 0 {
+        return Err("Port must be greater than 0".to_string());
+    }
+
+    {
+        let mut p = state.ollama_port.lock().unwrap();
+        *p = port;
+    }
+
+    if let Some(config_dir) = dirs::config_dir() {
+        let app_config = config_dir.join("locally-uncensored");
+        let _ = fs::create_dir_all(&app_config);
+        let config_file = app_config.join("config.json");
+
+        let mut config: serde_json::Value = if config_file.exists() {
+            fs::read_to_string(&config_file)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_else(|| serde_json::json!({}))
+        } else {
+            serde_json::json!({})
+        };
+
+        config["ollama_port"] = serde_json::json!(port);
+        let _ = fs::write(&config_file, serde_json::to_string_pretty(&config).unwrap());
+    }
+
+    println!("[Ollama] Port set to {}", port);
+    Ok(serde_json::json!({"status": "saved", "port": port}))
+}
+
 /// Auto-start Ollama on app launch (called from setup)
 pub fn auto_start_ollama(_state: &AppState) {
     // Check if already running

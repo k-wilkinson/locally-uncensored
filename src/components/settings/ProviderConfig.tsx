@@ -134,8 +134,16 @@ export function ProviderSettings() {
                     'bg-gray-500'
                   }`} />
                   <span className="text-[0.65rem] text-gray-300 font-medium truncate">{preset?.name || config.name}</span>
-                  {config.isLocal && <span className="text-[0.5rem] px-1 py-0.5 rounded bg-green-500/10 text-green-400 shrink-0">LOCAL</span>}
-                  {!config.isLocal && <span className="text-[0.5rem] px-1 py-0.5 rounded bg-blue-500/10 text-blue-400 shrink-0">CLOUD</span>}
+                  {(() => {
+                    if (!config.isLocal) {
+                      return <span className="text-[0.5rem] px-1 py-0.5 rounded bg-blue-500/10 text-blue-400 shrink-0">CLOUD</span>
+                    }
+                    const hostname = (() => { try { return new URL(config.baseUrl || '').hostname.toLowerCase() } catch { return 'localhost' } })()
+                    const onThisMachine = !hostname || hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '0.0.0.0'
+                    return onThisMachine
+                      ? <span className="text-[0.5rem] px-1 py-0.5 rounded bg-green-500/10 text-green-400 shrink-0">LOCAL</span>
+                      : <span className="text-[0.5rem] px-1 py-0.5 rounded bg-amber-500/10 text-amber-400 shrink-0">LAN HOST</span>
+                  })()}
                   {status === 'connected' && <Wifi size={8} className="text-green-400 shrink-0" />}
                   {status === 'failed' && <WifiOff size={8} className="text-red-400 shrink-0" />}
                 </div>

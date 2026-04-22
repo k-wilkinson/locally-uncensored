@@ -50,8 +50,14 @@ export class OllamaProvider implements ProviderClient {
     if (isTauri()) {
       return `${base}/api${path}`
     }
-    // Dev mode: proxy through Vite — use /api path
-    return `/api${path}`
+    // Dev mode: localhost → Vite proxy; remote → direct URL (Ollama has CORS open)
+    const isLocal = (() => {
+      try {
+        const host = new URL(base).hostname.toLowerCase()
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0'
+      } catch { return true }
+    })()
+    return isLocal ? `/api${path}` : `${base}/api${path}`
   }
 
   async *chatStream(

@@ -23,6 +23,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             // Process management
             commands::process::start_ollama,
+            commands::process::ollama_status,
+            commands::process::set_ollama_host,
+            commands::process::set_ollama_port,
             commands::process::start_comfyui,
             commands::process::stop_comfyui,
             commands::process::comfyui_status,

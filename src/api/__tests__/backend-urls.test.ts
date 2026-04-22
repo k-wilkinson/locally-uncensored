@@ -11,6 +11,13 @@ const windowMock: Record<string, any> = {}
 import {
   isTauri,
   ollamaUrl,
+  setOllamaHost,
+  setOllamaPort,
+  getOllamaHost,
+  getOllamaPort,
+  getOllamaBaseUrl,
+  setOllamaBaseUrl,
+  isOllamaLocal,
   comfyuiUrl,
   comfyuiWsUrl,
   setComfyPort,
@@ -26,6 +33,8 @@ describe('backend — URL helpers', () => {
     delete windowMock.__TAURI_INTERNALS__
     setComfyPort(8188)
     setComfyHost('localhost')
+    setOllamaHost('localhost')
+    setOllamaPort(11434)
   })
 
   afterEach(() => {
@@ -33,6 +42,8 @@ describe('backend — URL helpers', () => {
     delete windowMock.__TAURI_INTERNALS__
     setComfyPort(8188)
     setComfyHost('localhost')
+    setOllamaHost('localhost')
+    setOllamaPort(11434)
   })
 
   // ─── isTauri ───
@@ -103,6 +114,91 @@ describe('backend — URL helpers', () => {
     it('handles empty path in Tauri mode', () => {
       windowMock.__TAURI__ = {}
       expect(ollamaUrl('')).toBe('http://localhost:11434/api')
+    })
+
+    it('uses custom host+port in Tauri mode', () => {
+      windowMock.__TAURI__ = {}
+      setOllamaHost('192.168.1.100')
+      setOllamaPort(11434)
+      expect(ollamaUrl('/tags')).toBe('http://192.168.1.100:11434/api/tags')
+    })
+
+    it('uses direct URL in dev mode when host is remote', () => {
+      delete windowMock.__TAURI__
+      setOllamaHost('192.168.1.100')
+      setOllamaPort(11434)
+      expect(ollamaUrl('/tags')).toBe('http://192.168.1.100:11434/api/tags')
+    })
+
+    it('still uses Vite proxy in dev mode when host is localhost', () => {
+      delete windowMock.__TAURI__
+      setOllamaHost('localhost')
+      setOllamaPort(11434)
+      expect(ollamaUrl('/chat')).toBe('/api/chat')
+    })
+
+    it('still uses Vite proxy in dev mode when host is 127.0.0.1', () => {
+      delete windowMock.__TAURI__
+      setOllamaHost('127.0.0.1')
+      expect(ollamaUrl('/tags')).toBe('/api/tags')
+    })
+  })
+
+  // ─── setOllamaHost / setOllamaPort / getOllamaBaseUrl / isOllamaLocal ───
+
+  describe('setOllamaHost / setOllamaPort / getOllamaBaseUrl / isOllamaLocal', () => {
+    it('default base URL is localhost:11434', () => {
+      expect(getOllamaBaseUrl()).toBe('http://localhost:11434')
+    })
+
+    it('getOllamaHost and getOllamaPort return correct defaults', () => {
+      expect(getOllamaHost()).toBe('localhost')
+      expect(getOllamaPort()).toBe(11434)
+    })
+
+    it('setOllamaHost + setOllamaPort update getOllamaBaseUrl', () => {
+      setOllamaHost('192.168.1.100')
+      setOllamaPort(11434)
+      expect(getOllamaBaseUrl()).toBe('http://192.168.1.100:11434')
+    })
+
+    it('setOllamaBaseUrl parses and stores host+port', () => {
+      setOllamaBaseUrl('http://192.168.1.100:11434')
+      expect(getOllamaHost()).toBe('192.168.1.100')
+      expect(getOllamaPort()).toBe(11434)
+      expect(getOllamaBaseUrl()).toBe('http://192.168.1.100:11434')
+    })
+
+    it('setOllamaBaseUrl strips trailing slash', () => {
+      setOllamaBaseUrl('http://192.168.1.100:11434/')
+      expect(getOllamaBaseUrl()).toBe('http://192.168.1.100:11434')
+    })
+
+    it('empty/whitespace falls back to default so URLs stay valid', () => {
+      setOllamaBaseUrl('')
+      expect(getOllamaBaseUrl()).toBe('http://localhost:11434')
+      setOllamaBaseUrl('   ')
+      expect(getOllamaBaseUrl()).toBe('http://localhost:11434')
+    })
+
+    it('isOllamaLocal returns true for localhost', () => {
+      setOllamaHost('localhost')
+      expect(isOllamaLocal()).toBe(true)
+    })
+
+    it('isOllamaLocal returns true for 127.0.0.1', () => {
+      setOllamaHost('127.0.0.1')
+      expect(isOllamaLocal()).toBe(true)
+    })
+
+    it('isOllamaLocal returns false for LAN IP', () => {
+      setOllamaHost('192.168.1.100')
+      expect(isOllamaLocal()).toBe(false)
+    })
+
+    it('isOllamaLocal returns false for hostname', () => {
+      setOllamaHost('ollama-server.lan')
+      expect(isOllamaLocal()).toBe(false)
     })
   })
 

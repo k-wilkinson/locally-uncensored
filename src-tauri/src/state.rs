@@ -70,6 +70,69 @@ pub(crate) fn load_comfy_config_values() -> (u16, String) {
     (port, host)
 }
 
+/// Read persisted Ollama host + port from env var (OLLAMA_HOST) and/or
+/// %APPDATA%/locally-uncensored/config.json.
+///
+/// Priority: OLLAMA_HOST env var > config.json > defaults (localhost, 11434).
+/// OLLAMA_HOST format: "host:port" (no protocol), e.g. "192.168.1.10:11434".
+/// Returns (host, port).
+pub(crate) fn load_ollama_config_values() -> (String, u16) {
+    let mut host = "localhost".to_string();
+    let mut port = 11434u16;
+
+    // 1. OLLAMA_HOST env var takes precedence (Ollama's own convention)
+    if let Ok(raw) = std::env::var("OLLAMA_HOST") {
+        let raw = raw.trim().to_string();
+        if !raw.is_empty() {
+            // Strip protocol if present
+            let raw = raw.trim_start_matches("http://").trim_start_matches("https://").to_string();
+            let raw = raw.trim_end_matches('/').to_string();
+            // Split host:port on last colon
+            if let Some(colon_pos) = raw.rfind(':') {
+                let h = raw[..colon_pos].trim().to_string();
+                let p_str = raw[colon_pos + 1..].trim();
+                if let Ok(p) = p_str.parse::<u16>() {
+                    if p > 0 {
+                        port = p;
+                    }
+                }
+                // 0.0.0.0 means "all interfaces" — connect via localhost
+                host = if h.is_empty() || h == "0.0.0.0" {
+                    "localhost".to_string()
+                } else {
+                    h
+                };
+            } else if !raw.is_empty() {
+                // Just a host name, no port
+                host = if raw == "0.0.0.0" { "localhost".to_string() } else { raw };
+            }
+            return (host, port);
+        }
+    }
+
+    // 2. Persisted config.json values
+    if let Some(config_dir) = dirs::config_dir() {
+        let config_file = config_dir.join("locally-uncensored").join("config.json");
+        if let Ok(raw) = std::fs::read_to_string(&config_file) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(p) = v.get("ollama_port").and_then(|x| x.as_u64()) {
+                    if p > 0 && p < 65536 {
+                        port = p as u16;
+                    }
+                }
+                if let Some(h) = v.get("ollama_host").and_then(|x| x.as_str()) {
+                    let trimmed = h.trim();
+                    if !trimmed.is_empty() {
+                        host = trimmed.to_string();
+                    }
+                }
+            }
+        }
+    }
+
+    (host, port)
+}
+
 pub struct AppState {
     pub comfy_process: Mutex<Option<Child>>,
     pub comfy_path: Mutex<Option<String>>,
@@ -78,6 +141,11 @@ pub struct AppState {
     /// remote hostname/IP lets users point LU at a ComfyUI running on
     /// another machine (homelab, Docker, LAN). Persisted in config.json.
     pub comfy_host: Mutex<String>,
+    /// Configurable Ollama host. Default "localhost". Loaded from OLLAMA_HOST
+    /// env var at startup (takes priority), then config.json, then default.
+    pub ollama_host: Mutex<String>,
+    /// Configurable Ollama port. Default 11434. Loaded same way as ollama_host.
+    pub ollama_port: Mutex<u16>,
     pub whisper: Arc<Mutex<WhisperServer>>,
     pub downloads: Arc<Mutex<HashMap<String, DownloadProgress>>>,
     pub download_tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
@@ -110,11 +178,22 @@ impl AppState {
             println!("[ComfyUI] Loaded persisted host: {}", initial_host);
         }
 
+        // Load Ollama host+port from OLLAMA_HOST env var first, then config.json.
+        let (initial_ollama_host, initial_ollama_port) = load_ollama_config_values();
+        if initial_ollama_host != "localhost" {
+            println!("[Ollama] Host: {}", initial_ollama_host);
+        }
+        if initial_ollama_port != 11434 {
+            println!("[Ollama] Port: {}", initial_ollama_port);
+        }
+
         Self {
             comfy_process: Mutex::new(None),
             comfy_path: Mutex::new(None),
             comfy_port: Mutex::new(initial_port),
             comfy_host: Mutex::new(initial_host),
+            ollama_host: Mutex::new(initial_ollama_host),
+            ollama_port: Mutex::new(initial_ollama_port),
             whisper: Arc::new(Mutex::new(WhisperServer::new())),
             downloads: Arc::new(Mutex::new(HashMap::new())),
             download_tokens: Arc::new(Mutex::new(HashMap::new())),

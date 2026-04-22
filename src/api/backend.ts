@@ -149,6 +149,9 @@ export async function backendCall<T = any>(
 
   // Dev mode: map command to /local-api/ endpoint
   const endpointMap: Record<string, { path: string; method?: string }> = {
+    ollama_status: { path: "/local-api/ollama-status" },
+    set_ollama_host: { path: "/local-api/set-ollama-host", method: "POST" },
+    set_ollama_port: { path: "/local-api/set-ollama-port", method: "POST" },
     start_comfyui: { path: "/local-api/start-comfyui", method: "POST" },
     stop_comfyui: { path: "/local-api/stop-comfyui", method: "POST" },
     comfyui_status: { path: "/local-api/comfyui-status" },
@@ -249,12 +252,59 @@ export async function backendCall<T = any>(
   return res.json();
 }
 
+/**
+ * Configurable Ollama host + port (mirrors _comfyHost / _comfyPort pattern).
+ * Default: localhost:11434. Updated at startup from ollama_status command,
+ * which reads OLLAMA_HOST env var and persisted config — no restart needed.
+ */
+let _ollamaHost = 'localhost'
+let _ollamaPort = 11434
+
+export function setOllamaHost(host: string) {
+  _ollamaHost = (host && host.trim()) ? host.trim() : 'localhost'
+}
+export function getOllamaHost(): string { return _ollamaHost }
+
+export function setOllamaPort(port: number) {
+  if (port > 0 && port < 65536) _ollamaPort = port
+}
+export function getOllamaPort(): number { return _ollamaPort }
+
+export function isOllamaLocal(): boolean {
+  const h = _ollamaHost.toLowerCase()
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0'
+}
+
+/** Convenience: set host+port from a full base URL string. */
+export function setOllamaBaseUrl(url: string) {
+  const cleaned = (url && url.trim()) ? url.trim().replace(/\/+$/, '') : 'http://localhost:11434'
+  try {
+    const parsed = new URL(cleaned)
+    _ollamaHost = parsed.hostname || 'localhost'
+    const p = parseInt(parsed.port, 10)
+    if (p > 0) _ollamaPort = p
+  } catch {
+    _ollamaHost = 'localhost'
+    _ollamaPort = 11434
+  }
+}
+
+/** Convenience: get the full base URL derived from host + port. */
+export function getOllamaBaseUrl(): string {
+  return `http://${_ollamaHost}:${_ollamaPort}`
+}
+
 /** Get the base URL for Ollama API calls */
 export function ollamaUrl(path: string): string {
   if (isTauri()) {
-    return `http://localhost:11434/api${path}`;
+    return `http://${_ollamaHost}:${_ollamaPort}/api${path}`
   }
-  return `/api${path}`;
+  // Dev mode: localhost → Vite proxy (avoids needing CORS config on the default port).
+  // Remote host → direct URL (Ollama has CORS open by default).
+  if (isOllamaLocal()) {
+    return `/api${path}`
+  }
+  return `http://${_ollamaHost}:${_ollamaPort}/api${path}`
 }
 
 /** Configurable ComfyUI port — default 8188, can be changed at runtime */

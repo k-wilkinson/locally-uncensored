@@ -323,6 +323,139 @@ function ComfyUISettings() {
   )
 }
 
+// ── Ollama Settings ─────────────────────────────────────────────
+
+function OllamaSettings() {
+  const [status, setStatus] = useState<{ host: string; port: number; isLocal: boolean; running: boolean; baseUrl: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [customHost, setCustomHost] = useState('')
+  const [hostError, setHostError] = useState('')
+  const [hostSuccess, setHostSuccess] = useState(false)
+  const [customPort, setCustomPort] = useState('')
+  const [portSuccess, setPortSuccess] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const check = async () => {
+      try {
+        const { backendCall, setOllamaHost, setOllamaPort } = await import('../../api/backend')
+        const s: any = await backendCall('ollama_status')
+        if (!cancelled) {
+          setStatus(s)
+          if (typeof s?.host === 'string' && s.host.trim()) setOllamaHost(s.host)
+          if (typeof s?.port === 'number' && s.port > 0) setOllamaPort(s.port)
+        }
+      } catch {}
+      if (!cancelled) setLoading(false)
+    }
+    check()
+    const interval = setInterval(check, 5000)
+    return () => { cancelled = true; clearInterval(interval) }
+  }, [])
+
+  if (loading) {
+    return <div className="flex items-center gap-2 text-[0.65rem] text-gray-500"><Loader2 size={12} className="animate-spin" /> Checking...</div>
+  }
+
+  return (
+    <div className="space-y-2">
+      {/* Status */}
+      <div className="flex items-center justify-between">
+        <span className="text-[0.7rem] text-gray-700 dark:text-gray-400">Status</span>
+        <div className="flex items-center gap-1.5">
+          <div className={`w-1.5 h-1.5 rounded-full ${status?.running ? 'bg-green-500' : 'bg-gray-500'}`} />
+          <span className="text-[0.65rem] text-gray-500">
+            {status?.running ? 'Running' : 'Not reachable'}
+          </span>
+        </div>
+      </div>
+
+      {/* Host */}
+      <div className="space-y-1">
+        <span className="text-[0.7rem] text-gray-700 dark:text-gray-400">Host</span>
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={customHost || status?.host || 'localhost'}
+            onChange={e => { setCustomHost(e.target.value); setHostError(''); setHostSuccess(false) }}
+            placeholder="localhost or server-ip"
+            className="flex-1 px-2 py-1 rounded-lg border text-[0.6rem] font-mono bg-transparent border-white/10 text-gray-300 focus:outline-none focus:border-white/25"
+          />
+          <button
+            onClick={async () => {
+              const host = customHost.trim()
+              if (!host) { setHostError('Host required'); return }
+              setHostError('')
+              setHostSuccess(false)
+              try {
+                const { backendCall, setOllamaHost } = await import('../../api/backend')
+                const { useProviderStore } = await import('../../stores/providerStore')
+                await backendCall('set_ollama_host', { host })
+                setOllamaHost(host)
+                const port = status?.port || 11434
+                const baseUrl = `http://${host}:${port}`
+                const isLocal = ['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(host.toLowerCase())
+                useProviderStore.getState().setProviderConfig('ollama', { baseUrl, isLocal })
+                setStatus(prev => prev ? { ...prev, host, baseUrl, isLocal } : null)
+                setHostSuccess(true)
+                setTimeout(() => setHostSuccess(false), 3000)
+              } catch (err) {
+                setHostError(err instanceof Error ? err.message : 'Invalid host')
+              }
+            }}
+            disabled={!customHost.trim() || customHost.trim() === status?.host}
+            className="px-2 py-1 rounded text-[0.6rem] bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 transition-colors disabled:opacity-30"
+          >
+            Set
+          </button>
+        </div>
+        {hostError && <p className="text-[0.55rem] text-red-400">{hostError}</p>}
+        {hostSuccess && <p className="text-[0.55rem] text-green-400">Host saved.</p>}
+        {status?.host && !status?.isLocal && (
+          <p className="text-[0.55rem] text-amber-400">Remote Ollama — LU will connect directly over the network.</p>
+        )}
+      </div>
+
+      {/* Port */}
+      <div className="space-y-1">
+        <span className="text-[0.7rem] text-gray-700 dark:text-gray-400">Port</span>
+        <div className="flex gap-1.5">
+          <input
+            type="number"
+            value={customPort || status?.port || 11434}
+            onChange={e => { setCustomPort(e.target.value); setPortSuccess(false) }}
+            placeholder="11434"
+            className="w-24 px-2 py-1 rounded-lg border text-[0.6rem] font-mono bg-transparent border-white/10 text-gray-300 focus:outline-none focus:border-white/25"
+          />
+          <button
+            onClick={async () => {
+              const port = parseInt(customPort)
+              if (!port || port < 1 || port > 65535) return
+              try {
+                const { backendCall, setOllamaPort } = await import('../../api/backend')
+                const { useProviderStore } = await import('../../stores/providerStore')
+                await backendCall('set_ollama_port', { port })
+                setOllamaPort(port)
+                const host = status?.host || 'localhost'
+                const baseUrl = `http://${host}:${port}`
+                useProviderStore.getState().setProviderConfig('ollama', { baseUrl })
+                setStatus(prev => prev ? { ...prev, port, baseUrl } : null)
+                setPortSuccess(true)
+                setTimeout(() => setPortSuccess(false), 3000)
+              } catch {}
+            }}
+            disabled={!customPort || parseInt(customPort) === (status?.port || 11434)}
+            className="px-2 py-1 rounded text-[0.6rem] bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 transition-colors disabled:opacity-30"
+          >
+            Set
+          </button>
+        </div>
+        {portSuccess && <p className="text-[0.55rem] text-green-400">Port saved.</p>}
+      </div>
+    </div>
+  )
+}
+
 // ── Claude Code Settings ────────────────────────────────────────
 
 function ClaudeCodeSettings() {
@@ -480,6 +613,10 @@ export function SettingsPage() {
 
         <Section title="Providers">
           <ProviderSettings />
+        </Section>
+
+        <Section title="Ollama">
+          <OllamaSettings />
         </Section>
 
         <Section title="ComfyUI (Image & Video)">

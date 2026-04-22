@@ -19,7 +19,7 @@ import { useRemoteStore } from '../../stores/remoteStore'
 import { useModelHealthStore } from '../../stores/modelHealthStore'
 import { extractMemoriesFromPair } from '../../hooks/useMemory'
 import { detectLocalBackends, type DetectedBackend } from '../../lib/backend-detector'
-import { backendCall, isTauri } from '../../api/backend'
+import { backendCall, isTauri, setOllamaHost, setOllamaPort } from '../../api/backend'
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import { ShortcutsModal } from './ShortcutsModal'
 import { Titlebar } from './Titlebar'
@@ -34,6 +34,27 @@ export function AppShell() {
   const [showSelector, setShowSelector] = useState(false)
 
   useKeyboardShortcuts()
+
+  // Sync Ollama host+port from the backend on mount.
+  // ollama_status reads OLLAMA_HOST env var (highest priority), then persisted
+  // config.json, then defaults — so the URL builder always reflects the active
+  // configuration without the user having to restart.
+  // Also mirrors the resolved values into providerStore so the Providers UI
+  // shows the actual connected endpoint rather than always "localhost:11434".
+  useEffect(() => {
+    backendCall<{ host: string; port: number; baseUrl: string; isLocal: boolean }>('ollama_status')
+      .then((s) => {
+        if (s?.host) setOllamaHost(s.host)
+        if (s?.port) setOllamaPort(s.port)
+        if (s?.baseUrl) {
+          useProviderStore.getState().setProviderConfig('ollama', {
+            baseUrl: s.baseUrl,
+            isLocal: s.isLocal,
+          })
+        }
+      })
+      .catch(() => {/* silently ignore — defaults are fine */})
+  }, [])
 
   // ── Store backup/restore: survive NSIS updates that wipe WebView2 data ──
   const STORE_KEYS = [
