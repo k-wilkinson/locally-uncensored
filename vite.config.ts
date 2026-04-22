@@ -15,44 +15,6 @@ import os from 'os'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 config({ path: resolve(__dirname, '.env') })
 
-/**
- * Resolve the Ollama proxy target from OLLAMA_HOST env var.
- *
- * Ollama sets OLLAMA_HOST as "host:port" (no protocol). Examples:
- *   0.0.0.0:11434  → http://localhost:11434  (bind-all → connect via localhost)
- *   127.0.0.1:11434 → http://127.0.0.1:11434
- *   192.168.1.10:11434 → http://192.168.1.10:11434
- *   :11434 (port only) → http://localhost:11434
- *   http://host:port → used as-is
- *
- * Falls back to http://localhost:11434 when OLLAMA_HOST is unset.
- */
-function resolveOllamaTarget(): string {
-  const raw = process.env.OLLAMA_HOST
-  if (!raw || !raw.trim()) return 'http://localhost:11434'
-
-  const h = raw.trim()
-
-  // Already has a protocol — strip trailing slash and return
-  if (h.startsWith('http://') || h.startsWith('https://')) {
-    return h.replace(/\/+$/, '')
-  }
-
-  // "host:port" or ":port" or "host" — split on last colon
-  const lastColon = h.lastIndexOf(':')
-  let host = lastColon > 0 ? h.slice(0, lastColon) : h
-  const portStr = lastColon > 0 ? h.slice(lastColon + 1) : '11434'
-  const port = parseInt(portStr, 10) || 11434
-
-  // 0.0.0.0 / empty string means "all interfaces" — connect via localhost
-  if (!host || host === '0.0.0.0') host = 'localhost'
-
-  return `http://${host}:${port}`
-}
-
-const ollamaTarget = resolveOllamaTarget()
-console.log(`[Ollama] Proxy target: ${ollamaTarget}${process.env.OLLAMA_HOST ? ` (from OLLAMA_HOST=${process.env.OLLAMA_HOST})` : ' (default)'}`)
-
 function findComfyUI(): string | null {
   // 1. Check .env / environment variable
   const envPath = process.env.COMFYUI_PATH
@@ -928,91 +890,6 @@ function comfyLauncher(): Plugin {
       })
 
       // API: Status + logs
-      // ─── Ollama host/port configuration (dev-mode stubs) ───────
-      // In dev mode these are in-memory only — not persisted.
-      // In Tauri builds the Rust commands write to config.json.
-      let devOllamaHost = (() => {
-        const raw = process.env.OLLAMA_HOST || ''
-        if (!raw.trim()) return 'localhost'
-        const stripped = raw.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')
-        const colon = stripped.lastIndexOf(':')
-        if (colon > 0) {
-          const h = stripped.slice(0, colon).trim()
-          return (!h || h === '0.0.0.0') ? 'localhost' : h
-        }
-        return (!stripped || stripped === '0.0.0.0') ? 'localhost' : stripped
-      })()
-      let devOllamaPort = (() => {
-        const raw = process.env.OLLAMA_HOST || ''
-        if (!raw.trim()) return 11434
-        const stripped = raw.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')
-        const colon = stripped.lastIndexOf(':')
-        if (colon > 0) {
-          const p = parseInt(stripped.slice(colon + 1), 10)
-          return (p > 0 && p < 65536) ? p : 11434
-        }
-        return 11434
-      })()
-
-      server.middlewares.use('/local-api/ollama-status', async (_req, res) => {
-        const isLocal = ['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(devOllamaHost.toLowerCase())
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({
-          host: devOllamaHost,
-          port: devOllamaPort,
-          isLocal,
-          running: true, // dev-mode: assume Ollama is running (Vite proxy handles reachability)
-          baseUrl: `http://${devOllamaHost}:${devOllamaPort}`,
-        }))
-      })
-
-      server.middlewares.use('/local-api/set-ollama-host', (req, res) => {
-        if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
-        let body = ''
-        req.on('data', (c: any) => { body += c })
-        req.on('end', () => {
-          try {
-            const { host } = JSON.parse(body)
-            const trimmed = (host || '').trim()
-            if (!trimmed || trimmed.includes('/') || trimmed.includes(' ')) {
-              res.writeHead(400, { 'Content-Type': 'application/json' })
-              res.end(JSON.stringify({ error: 'Invalid host' }))
-              return
-            }
-            devOllamaHost = trimmed
-            const isLocal = ['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(trimmed.toLowerCase())
-            res.writeHead(200, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ status: 'saved', host: trimmed, isLocal }))
-          } catch {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ error: 'Invalid body' }))
-          }
-        })
-      })
-
-      server.middlewares.use('/local-api/set-ollama-port', (req, res) => {
-        if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
-        let body = ''
-        req.on('data', (c: any) => { body += c })
-        req.on('end', () => {
-          try {
-            const { port } = JSON.parse(body)
-            const p = Number(port)
-            if (!p || p < 1 || p > 65535) {
-              res.writeHead(400, { 'Content-Type': 'application/json' })
-              res.end(JSON.stringify({ error: 'Invalid port' }))
-              return
-            }
-            devOllamaPort = p
-            res.writeHead(200, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ status: 'saved', port: p }))
-          } catch {
-            res.writeHead(400, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ error: 'Invalid body' }))
-          }
-        })
-      })
-
       server.middlewares.use('/local-api/comfyui-status', async (_req, res) => {
         let running = false
         try { running = await isComfyRunning() } catch { /* ignore */ }
@@ -2000,7 +1877,15 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/api': {
-        target: ollamaTarget,
+        // Issue #31: honour OLLAMA_HOST so `OLLAMA_HOST=0.0.0.0:11434 npm run dev`
+        // and remote Ollama setups (Docker, LAN, homelab) just work in dev mode
+        // too. Accept bare `host:port`, scheme-less host, or full URL.
+        target: (() => {
+          const raw = (process.env.OLLAMA_HOST || '').trim()
+          if (!raw) return 'http://localhost:11434'
+          if (/^https?:\/\//i.test(raw)) return raw.replace(/\/+$/, '')
+          return `http://${raw.replace(/\/+$/, '')}`
+        })(),
         changeOrigin: true,
       },
       '/ollama-search': {

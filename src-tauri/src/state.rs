@@ -141,11 +141,6 @@ pub struct AppState {
     /// remote hostname/IP lets users point LU at a ComfyUI running on
     /// another machine (homelab, Docker, LAN). Persisted in config.json.
     pub comfy_host: Mutex<String>,
-    /// Configurable Ollama host. Default "localhost". Loaded from OLLAMA_HOST
-    /// env var at startup (takes priority), then config.json, then default.
-    pub ollama_host: Mutex<String>,
-    /// Configurable Ollama port. Default 11434. Loaded same way as ollama_host.
-    pub ollama_port: Mutex<u16>,
     pub whisper: Arc<Mutex<WhisperServer>>,
     pub downloads: Arc<Mutex<HashMap<String, DownloadProgress>>>,
     pub download_tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,

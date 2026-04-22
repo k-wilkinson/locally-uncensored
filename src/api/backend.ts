@@ -149,12 +149,10 @@ export async function backendCall<T = any>(
 
   // Dev mode: map command to /local-api/ endpoint
   const endpointMap: Record<string, { path: string; method?: string }> = {
-    ollama_status: { path: "/local-api/ollama-status" },
-    set_ollama_host: { path: "/local-api/set-ollama-host", method: "POST" },
-    set_ollama_port: { path: "/local-api/set-ollama-port", method: "POST" },
     start_comfyui: { path: "/local-api/start-comfyui", method: "POST" },
     stop_comfyui: { path: "/local-api/stop-comfyui", method: "POST" },
     comfyui_status: { path: "/local-api/comfyui-status" },
+    ollama_status: { path: "/local-api/ollama-status" },
     find_comfyui: { path: "/local-api/find-comfyui" },
     set_comfyui_path: { path: "/local-api/set-comfyui-path", method: "POST" },
     install_comfyui: { path: "/local-api/install-comfyui", method: "POST" },
@@ -163,6 +161,8 @@ export async function backendCall<T = any>(
     install_ollama_status: { path: "/local-api/install-ollama-status" },
     set_comfyui_port: { path: "/local-api/set-comfyui-port", method: "POST" },
     set_comfyui_host: { path: "/local-api/set-comfyui-host", method: "POST" },
+    set_ollama_host: { path: "/local-api/set-ollama-host", method: "POST" },
+    set_ollama_port: { path: "/local-api/set-ollama-port", method: "POST" },
     install_custom_node: { path: "/local-api/install-custom-node", method: "POST" },
     whisper_status: { path: "/local-api/transcribe-status" },
     transcribe: { path: "/local-api/transcribe", method: "POST" },

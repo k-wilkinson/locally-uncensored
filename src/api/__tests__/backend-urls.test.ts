@@ -11,13 +11,6 @@ const windowMock: Record<string, any> = {}
 import {
   isTauri,
   ollamaUrl,
-  setOllamaHost,
-  setOllamaPort,
-  getOllamaHost,
-  getOllamaPort,
-  getOllamaBaseUrl,
-  setOllamaBaseUrl,
-  isOllamaLocal,
   comfyuiUrl,
   comfyuiWsUrl,
   setComfyPort,
@@ -33,8 +26,6 @@ describe('backend — URL helpers', () => {
     delete windowMock.__TAURI_INTERNALS__
     setComfyPort(8188)
     setComfyHost('localhost')
-    setOllamaHost('localhost')
-    setOllamaPort(11434)
   })
 
   afterEach(() => {
@@ -42,8 +33,6 @@ describe('backend — URL helpers', () => {
     delete windowMock.__TAURI_INTERNALS__
     setComfyPort(8188)
     setComfyHost('localhost')
-    setOllamaHost('localhost')
-    setOllamaPort(11434)
   })
 
   // ─── isTauri ───
@@ -96,7 +85,7 @@ describe('backend — URL helpers', () => {
       expect(ollamaUrl('/tags')).toBe('/api/tags')
     })
 
-    it('returns full localhost URL in Tauri mode', () => {
+    it('returns full localhost URL in Tauri mode by default', () => {
       windowMock.__TAURI__ = {}
       expect(ollamaUrl('/tags')).toBe('http://localhost:11434/api/tags')
     })
@@ -121,6 +110,7 @@ describe('backend — URL helpers', () => {
       setOllamaHost('192.168.1.100')
       setOllamaPort(11434)
       expect(ollamaUrl('/tags')).toBe('http://192.168.1.100:11434/api/tags')
+      expect(ollamaUrl('/chat')).toBe('http://192.168.1.100:11434/api/chat')
     })
 
     it('uses direct URL in dev mode when host is remote', () => {
@@ -183,6 +173,7 @@ describe('backend — URL helpers', () => {
 
     it('isOllamaLocal returns true for localhost', () => {
       setOllamaHost('localhost')
+      setOllamaPort(11434)
       expect(isOllamaLocal()).toBe(true)
     })
 
